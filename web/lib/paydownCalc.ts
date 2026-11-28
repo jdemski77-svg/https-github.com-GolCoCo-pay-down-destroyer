@@ -50,7 +50,10 @@ export function calcTraditional(balance: number, payment: number, rate: number):
  *
  * Phase 2 (added): once the balance is below the available income, each month the
  * differential (ai - ce) comes off the balance, until the balance is below the
- * differential. No interest is added in this phase.
+ * differential. No interest is added: the available income covers the whole balance.
+ *
+ * Final month: the leftover (now below the differential) is paid off and counted
+ * as one more month, ending at $0.
  */
 export function calcPayDown(sb: number, ai: number, ir: number, ce: number): PayDownResult {
   const MAX_MONTHS = 1200;
@@ -91,7 +94,7 @@ export function calcPayDown(sb: number, ai: number, ir: number, ce: number): Pay
       monthsToPayoff: rows.length + 1,
       monthlyStartingBalance: balance,
       availableIncome: ai,
-      newBalance: balance - ai,
+      newBalance: 0, // the available income pays off the whole balance this month
       chargeableExp: ce,
       interest: 0,
       monthlyEndingBalance: ending,
@@ -100,5 +103,19 @@ export function calcPayDown(sb: number, ai: number, ir: number, ce: number): Pay
   }
 
   if (rows.length >= MAX_MONTHS) return result('increasing');
-  return result(rows.length === 0 ? 'immediate' : 'ok');
+
+  // Final month: whatever is left (now below the differential) is paid off.
+  const paidOffRightAway = rows.length === 0;
+  if (balance > 0) {
+    rows.push({
+      monthsToPayoff: rows.length + 1,
+      monthlyStartingBalance: balance,
+      availableIncome: ai,
+      newBalance: 0, // the available income pays off the whole balance this month
+      chargeableExp: ce,
+      interest: 0,
+      monthlyEndingBalance: 0,
+    });
+  }
+  return result(paidOffRightAway ? 'immediate' : 'ok');
 }

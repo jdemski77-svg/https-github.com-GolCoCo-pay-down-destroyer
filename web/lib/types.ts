@@ -86,7 +86,7 @@ export interface PayDownResult {
   monthsToPay: number;
   /**
    * ok         – months were calculated normally
-   * immediate  – the balance is already below the differential: paid off now
+   * immediate  – the balance is already below the differential: paid off in the first month
    * increasing – the balance grows instead of shrinking (or the differential is 0 or less)
    */
   outcome: 'ok' | 'immediate' | 'increasing';
