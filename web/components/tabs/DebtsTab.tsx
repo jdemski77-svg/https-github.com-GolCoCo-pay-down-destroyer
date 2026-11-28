@@ -72,8 +72,32 @@ export default function DebtsTab() {
   const [loans, setLoans] = useState<LoanEntry[]>(emptyLoans(DEBTS_LOANS_SLOTS));
   const [credits, setCredits] = useState<CreditEntry[]>(emptyCredits(DEBTS_CREDITS_SLOTS));
   const [settings, setSettings] = useState<UserSettings>({ ...defaultSettings });
-  const [expTouched, setExpTouched] = useState(false);
+  // When true, the five totals below follow the tables (as in the desktop app).
+  // Typing into a total box turns it off so the typed value stays until the next
+  // table edit; editing an amount, payment, balance, YES/NO or Mortgage/Rent turns it back on.
+  const [autoTotals, setAutoTotals] = useState(false);
   const [loading, setLoading] = useState(true);
+
+  const totals = useMemo(() => {
+    const n = (x: unknown) => Number(x) || 0;
+    const cents = (x: number) => Math.round(x * 100) / 100;
+    const sum = <T,>(rows: T[], pick: (r: T) => unknown) => rows.reduce((s, r) => s + n(pick(r)), 0);
+
+    const billsYes = sum(bills.filter((b) => b.chargeable), (b) => b.amount);
+    const billsNo = sum(bills.filter((b) => !b.chargeable), (b) => b.amount);
+    const livingYes = sum(living.filter((b) => b.chargeable), (b) => b.amount);
+    const livingNo = sum(living.filter((b) => !b.chargeable), (b) => b.amount);
+    const loanPayments = sum(loans, (l) => l.payment);
+    const creditPayments = sum(credits, (c) => c.payment);
+    const mortgage = n(settings.mortgage_rent_payment);
+
+    return {
+      total_monthly_exp: cents(loanPayments + creditPayments + mortgage + billsYes + billsNo + livingYes + livingNo),
+      total_debts: cents(sum(loans, (l) => l.balance) + sum(credits, (c) => c.balance)),
+      chargeable_expenses: cents(billsYes + livingYes),
+      non_chargeable_expenses: cents(billsNo + livingNo + loanPayments + creditPayments + mortgage),
+    };
+  }, [bills, living, loans, credits, settings.mortgage_rent_payment]);
 
   const { markDirty, saveNow, dirty, saving, error, justSaved } = useAutosave(
     'debts',
@@ -81,7 +105,14 @@ export default function DebtsTab() {
       // income_total belongs to the Income tab, so it is not written here.
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const { user_id: _u, income_total: _i, ...debtSettings } = settings;
-      return { monthly_bills: bills, living_expenses: living, loans, credits, ...debtSettings };
+      return {
+        monthly_bills: bills,
+        living_expenses: living,
+        loans,
+        credits,
+        ...debtSettings,
+        ...(autoTotals ? totals : {}),
+      };
     },
     'Failed to save debts. Please try again.'
   );
@@ -133,10 +164,9 @@ export default function DebtsTab() {
       );
       setCredits(baseCredits);
 
-      if (plan) {
-        setSettings((s) => ({ ...s, ...pickSettings(plan) }));
-        setExpTouched(true);
-      }
+      if (plan) setSettings((s) => ({ ...s, ...pickSettings(plan) }));
+      // A saved plan keeps its saved totals until the next table edit.
+      setAutoTotals(!plan);
       setLoading(false);
     })();
     return () => {
@@ -144,33 +174,33 @@ export default function DebtsTab() {
     };
   }, []);
 
-  const sums = useMemo(() => {
-    const billsTotal = bills.reduce((s, b) => s + (b.amount || 0), 0);
-    const livingTotal = living.reduce((s, b) => s + (b.amount || 0), 0);
-    const loansPayments = loans.reduce((s, l) => s + (l.payment || 0), 0);
-    const creditsPayments = credits.reduce((s, c) => s + (c.payment || 0), 0);
-    const chargeable =
-      bills.filter((b) => b.chargeable).reduce((s, b) => s + b.amount, 0) +
-      living.filter((b) => b.chargeable).reduce((s, b) => s + b.amount, 0);
-    const nonChargeable =
-      bills.filter((b) => !b.chargeable).reduce((s, b) => s + b.amount, 0) +
-      living.filter((b) => !b.chargeable).reduce((s, b) => s + b.amount, 0);
-    return { billsTotal, livingTotal, loansPayments, creditsPayments, chargeable, nonChargeable };
-  }, [bills, living, loans, credits]);
-
-  const computedMonthlyExp =
-    sums.loansPayments + sums.creditsPayments + (settings.mortgage_rent_payment || 0) + sums.billsTotal + sums.livingTotal;
-
+  // Keep the totals shown (and saved) in step with the tables while autoTotals is on.
   useEffect(() => {
-    if (!expTouched && !loading) {
-      setSettings((s) => ({ ...s, total_monthly_exp: computedMonthlyExp }));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [computedMonthlyExp, loading]);
+    if (!autoTotals || loading) return;
+    setSettings((s) =>
+      s.total_monthly_exp === totals.total_monthly_exp &&
+      s.total_debts === totals.total_debts &&
+      s.chargeable_expenses === totals.chargeable_expenses &&
+      s.non_chargeable_expenses === totals.non_chargeable_expenses
+        ? s
+        : { ...s, ...totals }
+    );
+  }, [autoTotals, loading, totals]);
+
+  /** True when a row edit changes a number that feeds the totals. */
+  function affectsTotals(patch: object): boolean {
+    return ['amount', 'payment', 'balance', 'chargeable'].some((k) => k in patch);
+  }
 
   function updateSettings(patch: Partial<UserSettings>) {
     setSettings((s) => ({ ...s, ...patch }));
     markDirty();
+  }
+
+  /** The member typed into a total box: keep their value until the next table edit. */
+  function updateTotal(patch: Partial<UserSettings>) {
+    setAutoTotals(false);
+    updateSettings(patch);
   }
 
   function updateBillLike(
@@ -183,6 +213,7 @@ export default function DebtsTab() {
       list[slot - 1] = { ...list[slot - 1], ...patch };
       return list;
     });
+    if (affectsTotals(patch)) setAutoTotals(true);
     markDirty();
   }
 
@@ -192,6 +223,7 @@ export default function DebtsTab() {
       list[slot - 1] = { ...list[slot - 1], ...patch };
       return list;
     });
+    if (affectsTotals(patch)) setAutoTotals(true);
     markDirty();
   }
 
@@ -201,6 +233,7 @@ export default function DebtsTab() {
       list[slot - 1] = { ...list[slot - 1], ...patch };
       return list;
     });
+    if (affectsTotals(patch)) setAutoTotals(true);
     markDirty();
   }
 
@@ -310,18 +343,18 @@ export default function DebtsTab() {
       </div>
 
       <div className="panel grid grid-cols-1 gap-3 p-4 sm:grid-cols-3">
-        <Field label="Mortgage/Rent Payment" value={settings.mortgage_rent_payment} onChange={(v) => updateSettings({ mortgage_rent_payment: v })} />
         <Field
-          label="Total Monthly Expense"
-          value={settings.total_monthly_exp}
+          label="Mortgage/Rent Payment"
+          value={settings.mortgage_rent_payment}
           onChange={(v) => {
-            setExpTouched(true);
-            updateSettings({ total_monthly_exp: v });
+            setAutoTotals(true);
+            updateSettings({ mortgage_rent_payment: v });
           }}
         />
-        <Field label="Total Debt" value={settings.total_debts} onChange={(v) => updateSettings({ total_debts: v })} />
-        <Field label="Chargeable Expenses" value={settings.chargeable_expenses} onChange={(v) => updateSettings({ chargeable_expenses: v })} />
-        <Field label="Non-Chargeable Expenses" value={settings.non_chargeable_expenses} onChange={(v) => updateSettings({ non_chargeable_expenses: v })} />
+        <Field label="Total Monthly Expense" value={settings.total_monthly_exp} onChange={(v) => updateTotal({ total_monthly_exp: v })} />
+        <Field label="Total Debt" value={settings.total_debts} onChange={(v) => updateTotal({ total_debts: v })} />
+        <Field label="Chargeable Expenses" value={settings.chargeable_expenses} onChange={(v) => updateTotal({ chargeable_expenses: v })} />
+        <Field label="Non-Chargeable Expenses" value={settings.non_chargeable_expenses} onChange={(v) => updateTotal({ non_chargeable_expenses: v })} />
         <div>
           <label className="field-label">Credit Score 1</label>
           <input className="field-input" value={settings.credit_score_1} onChange={(e) => updateSettings({ credit_score_1: e.target.value })} />

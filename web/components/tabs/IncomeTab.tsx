@@ -39,8 +39,24 @@ export default function IncomeTab() {
     checking: emptyEntries('checking'),
   });
   const [incomeTotal, setIncomeTotal] = useState(0);
-  const [totalTouched, setTotalTouched] = useState(false);
+  // When true, Income Total follows the four sections (as in the desktop app).
+  // Typing into Income Total turns it off so the typed value stays until the next
+  // amount edit, which turns it back on.
+  const [autoTotals, setAutoTotals] = useState(false);
   const [loading, setLoading] = useState(true);
+
+  const subtotals = useMemo(() => {
+    const result: Record<IncomeCategory, number> = { paycheck: 0, retirement: 0, governmental: 0, checking: 0 };
+    CATEGORIES.forEach((cat) => {
+      result[cat] = entries[cat].reduce((s, e) => s + (Number(e.amount) || 0), 0);
+    });
+    return result;
+  }, [entries]);
+
+  const computedTotal = useMemo(
+    () => Math.round(CATEGORIES.reduce((s, cat) => s + subtotals[cat], 0) * 100) / 100,
+    [subtotals]
+  );
 
   const { markDirty, saveNow, dirty, saving, error, justSaved } = useAutosave(
     'income',
@@ -48,7 +64,7 @@ export default function IncomeTab() {
       income_entries: CATEGORIES.flatMap((cat) =>
         entries[cat].map((e) => ({ category: cat, slot: e.slot, source: e.source, amount: e.amount }))
       ),
-      income_total: incomeTotal,
+      income_total: autoTotals ? computedTotal : incomeTotal,
     }),
     'Failed to save income. Please try again.'
   );
@@ -73,10 +89,9 @@ export default function IncomeTab() {
         });
         return next;
       });
-      if (settings?.income_total != null) {
-        setIncomeTotal(Number(settings.income_total));
-        setTotalTouched(true);
-      }
+      if (settings?.income_total != null) setIncomeTotal(Number(settings.income_total) || 0);
+      // A saved plan keeps its saved total until the next amount edit.
+      setAutoTotals(!plan);
       setLoading(false);
     })();
     return () => {
@@ -84,20 +99,10 @@ export default function IncomeTab() {
     };
   }, []);
 
-  const subtotals = useMemo(() => {
-    const result: Record<IncomeCategory, number> = { paycheck: 0, retirement: 0, governmental: 0, checking: 0 };
-    CATEGORIES.forEach((cat) => {
-      result[cat] = entries[cat].reduce((s, e) => s + (Number(e.amount) || 0), 0);
-    });
-    return result;
-  }, [entries]);
-
-  const computedTotal = subtotals.paycheck + subtotals.retirement + subtotals.governmental + subtotals.checking;
-
+  // Keep Income Total (shown and saved) in step with the sections while autoTotals is on.
   useEffect(() => {
-    if (!totalTouched && !loading) setIncomeTotal(computedTotal);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [computedTotal, loading]);
+    if (autoTotals && !loading) setIncomeTotal(computedTotal);
+  }, [autoTotals, loading, computedTotal]);
 
   function updateEntry(category: IncomeCategory, slot: number, field: 'source' | 'amount', value: string) {
     setEntries((prev) => {
@@ -106,6 +111,7 @@ export default function IncomeTab() {
       list[idx] = { ...list[idx], [field]: field === 'amount' ? Number(value) || 0 : value };
       return { ...prev, [category]: list };
     });
+    if (field === 'amount') setAutoTotals(true);
     markDirty();
   }
 
@@ -155,7 +161,7 @@ export default function IncomeTab() {
           value={incomeTotal}
           onChange={(e) => {
             setIncomeTotal(Number(e.target.value) || 0);
-            setTotalTouched(true);
+            setAutoTotals(false);
             markDirty();
           }}
         />
