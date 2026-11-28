@@ -26,6 +26,8 @@ const SECTIONS: { category: IncomeCategory; title: string; hint: string }[] = [
 ];
 
 const CATEGORIES: IncomeCategory[] = ['paycheck', 'retirement', 'governmental', 'checking'];
+/** Sections that add up to Income Total. Checking and Savings is for organizing only. */
+const TOTALED_CATEGORIES: IncomeCategory[] = ['paycheck', 'retirement', 'governmental'];
 
 function emptyEntries(category: IncomeCategory): IncomeEntry[] {
   return Array.from({ length: INCOME_SLOTS }, (_, i) => ({ category, slot: i + 1, source: '', amount: 0 }));
@@ -53,8 +55,11 @@ export default function IncomeTab() {
     return result;
   }, [entries]);
 
+  // Income Total = paychecks + retirement/investment + government benefits.
+  // Checking and Savings is only there to help members organize their finances,
+  // so it is never added to Income Total (or any other total).
   const computedTotal = useMemo(
-    () => Math.round(CATEGORIES.reduce((s, cat) => s + subtotals[cat], 0) * 100) / 100,
+    () => Math.round(TOTALED_CATEGORIES.reduce((s, cat) => s + subtotals[cat], 0) * 100) / 100,
     [subtotals]
   );
 
@@ -111,7 +116,8 @@ export default function IncomeTab() {
       list[idx] = { ...list[idx], [field]: field === 'amount' ? Number(value) || 0 : value };
       return { ...prev, [category]: list };
     });
-    if (field === 'amount') setAutoTotals(true);
+    // Only amounts that feed Income Total switch automatic totals back on.
+    if (field === 'amount' && TOTALED_CATEGORIES.includes(category)) setAutoTotals(true);
     markDirty();
   }
 
@@ -146,8 +152,13 @@ export default function IncomeTab() {
               </div>
             ))}
           </div>
-          <div className="border-t border-gray-200 px-3 py-2 text-right text-sm font-semibold">
-            Subtotal: ${subtotals[category].toLocaleString(undefined, { minimumFractionDigits: 2 })}
+          <div className="flex items-center justify-between gap-3 border-t border-gray-200 px-3 py-2 text-sm">
+            <span className="text-xs text-gray-500">
+              {category === 'checking' ? 'For your records only — not added to Income Total.' : ''}
+            </span>
+            <span className="font-semibold">
+              Subtotal: ${subtotals[category].toLocaleString(undefined, { minimumFractionDigits: 2 })}
+            </span>
           </div>
         </div>
       ))}
