@@ -74,7 +74,7 @@ export default function DebtsTab() {
   const [settings, setSettings] = useState<UserSettings>({ ...defaultSettings });
   // When true, the five totals below follow the tables (as in the desktop app).
   // Typing into a total box turns it off so the typed value stays until the next
-  // table edit; editing an amount, payment, balance, YES/NO or Mortgage/Rent turns it back on.
+  // table edit; editing an amount, payment, balance or YES/NO turns it back on.
   const [autoTotals, setAutoTotals] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -89,15 +89,16 @@ export default function DebtsTab() {
     const livingNo = sum(living.filter((b) => !b.chargeable), (b) => b.amount);
     const loanPayments = sum(loans, (l) => l.payment);
     const creditPayments = sum(credits, (c) => c.payment);
-    const mortgage = n(settings.mortgage_rent_payment);
+    // Mortgage/Rent no longer has its own box (mortgages go in Loans, rent in Monthly
+    // Household Bills), so any value saved there earlier is left out of the totals.
 
     return {
-      total_monthly_exp: cents(loanPayments + creditPayments + mortgage + billsYes + billsNo + livingYes + livingNo),
+      total_monthly_exp: cents(loanPayments + creditPayments + billsYes + billsNo + livingYes + livingNo),
       total_debts: cents(sum(loans, (l) => l.balance) + sum(credits, (c) => c.balance)),
       chargeable_expenses: cents(billsYes + livingYes),
-      non_chargeable_expenses: cents(billsNo + livingNo + loanPayments + creditPayments + mortgage),
+      non_chargeable_expenses: cents(billsNo + livingNo + loanPayments + creditPayments),
     };
-  }, [bills, living, loans, credits, settings.mortgage_rent_payment]);
+  }, [bills, living, loans, credits]);
 
   const { markDirty, saveNow, dirty, saving, error, justSaved } = useAutosave(
     'debts',
@@ -342,27 +343,11 @@ export default function DebtsTab() {
         </div>
       </div>
 
-      <div className="panel grid grid-cols-1 gap-3 p-4 sm:grid-cols-3">
-        <Field
-          label="Mortgage/Rent Payment"
-          value={settings.mortgage_rent_payment}
-          onChange={(v) => {
-            setAutoTotals(true);
-            updateSettings({ mortgage_rent_payment: v });
-          }}
-        />
+      <div className="panel grid grid-cols-1 gap-3 p-4 sm:grid-cols-2">
         <Field label="Total Monthly Expense" value={settings.total_monthly_exp} onChange={(v) => updateTotal({ total_monthly_exp: v })} />
         <Field label="Total Debt" value={settings.total_debts} onChange={(v) => updateTotal({ total_debts: v })} />
         <Field label="Chargeable Expenses" value={settings.chargeable_expenses} onChange={(v) => updateTotal({ chargeable_expenses: v })} />
         <Field label="Non-Chargeable Expenses" value={settings.non_chargeable_expenses} onChange={(v) => updateTotal({ non_chargeable_expenses: v })} />
-        <div>
-          <label className="field-label">Credit Score 1</label>
-          <input className="field-input" value={settings.credit_score_1} onChange={(e) => updateSettings({ credit_score_1: e.target.value })} />
-        </div>
-        <div>
-          <label className="field-label">Credit Score 2</label>
-          <input className="field-input" value={settings.credit_score_2} onChange={(e) => updateSettings({ credit_score_2: e.target.value })} />
-        </div>
       </div>
 
       <SaveBar dirty={dirty} saving={saving} error={error} justSaved={justSaved} onSave={saveNow} />
