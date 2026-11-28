@@ -84,4 +84,10 @@ export interface PayDownResult {
   rows: PayDownResultRow[];
   totalInterestPaid: number;
   monthsToPay: number;
+  /**
+   * ok         – months were calculated normally
+   * immediate  – the balance is already below the differential: paid off now
+   * increasing – the balance grows instead of shrinking (or the differential is 0 or less)
+   */
+  outcome: 'ok' | 'immediate' | 'increasing';
 }

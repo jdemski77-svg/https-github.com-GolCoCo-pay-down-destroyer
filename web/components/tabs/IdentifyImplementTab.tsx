@@ -20,6 +20,7 @@ export default function IdentifyImplementTab() {
   const [payDown, setPayDown] = useState<PayDownResult | null>(null);
   const [calculating, setCalculating] = useState(false);
   const [message, setMessage] = useState('');
+  const [messageTone, setMessageTone] = useState<'error' | 'ok'>('error');
 
   useEffect(() => {
     let active = true;
@@ -72,12 +73,17 @@ export default function IdentifyImplementTab() {
     setCalculating(true);
     setMessage('');
     const rateDecimal = interestRate / 100;
-    const trad = calcTraditional(initialBalance, selected.payment, rateDecimal);
+    // Traditional uses the monthly rate (annual rate / 12).
+    const trad = calcTraditional(initialBalance, selected.payment, rateDecimal / 12);
     const pd = calcPayDown(initialBalance, availableIncome, rateDecimal, chargeableExpenses);
     setTraditional(trad);
     setPayDown(pd);
-    if (pd.rows.length === 0) {
+    if (pd.outcome === 'increasing') {
+      setMessageTone('error');
       setMessage('Your selections lead to increasing debt. Consult the instruction video for alternatives.');
+    } else if (pd.outcome === 'immediate') {
+      setMessageTone('ok');
+      setMessage('Paid off this month: your available income covers the full balance.');
     }
     setCalculating(false);
   }
@@ -132,7 +138,9 @@ export default function IdentifyImplementTab() {
               <img src="/calculate.png" alt="" className="h-4 w-4" /> IMPLEMENT
             </button>
             {!selected && <span className="text-sm text-brand-red">Select a Debt Destroyer above first.</span>}
-            {selected && message && <span className="text-sm text-brand-red">{message}</span>}
+            {selected && message && (
+              <span className={`text-sm ${messageTone === 'ok' ? 'font-semibold text-brand-green' : 'text-brand-red'}`}>{message}</span>
+            )}
           </div>
         </div>
 

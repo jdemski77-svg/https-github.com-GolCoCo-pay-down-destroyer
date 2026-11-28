@@ -1,9 +1,10 @@
 import { PayDownResult, PayDownResultRow, TraditionalResult } from './types';
 
 /**
- * Faithful port of CtrlPDImplement.xaml.cs: UpdateSavingsResultTable.
- * `rate` is a decimal (annual %/100), applied per-iteration as-is (NOT /12) —
- * this matches the original app's baseline exactly, quirk included.
+ * The "Traditional" comparison: paying only the card's regular monthly payment.
+ * Port of CtrlPDImplement.xaml.cs: UpdateSavingsResultTable.
+ * `rate` is the MONTHLY rate as a decimal (annual % / 100 / 12). The desktop app
+ * passed the annual rate here, which charged a full year's interest every month.
  */
 export function calcTraditional(balance: number, payment: number, rate: number): TraditionalResult {
   let totalinterest = 0;
@@ -40,22 +41,37 @@ export function calcTraditional(balance: number, payment: number, rate: number):
 }
 
 /**
- * Faithful port of CtrlPDImplement.xaml.cs: GetResultModels (the "Pay Down" strategy).
- * sb = initial balance, ai = available income, ir = annual interest rate as decimal
- * (e.g. 0.18 for 18%), ce = chargeable expenses.
+ * The "Pay Down" strategy. sb = initial balance, ai = available income,
+ * ir = annual interest rate as decimal (e.g. 0.18 for 18%), ce = chargeable expenses.
+ *
+ * Phase 1 (from the spreadsheet macro / desktop app): while the balance is at least the
+ * available income, each month the available income is paid in, chargeable expenses
+ * and interest go back on:  ending = (balance - ai) + ce + interest.
+ *
+ * Phase 2 (added): once the balance is below the available income, each month the
+ * differential (ai - ce) comes off the balance, until the balance is below the
+ * differential. No interest is added in this phase.
  */
 export function calcPayDown(sb: number, ai: number, ir: number, ce: number): PayDownResult {
+  const MAX_MONTHS = 1200;
   const rows: PayDownResultRow[] = [];
-  let row = 1;
   let balance = sb;
 
-  while (balance >= ai) {
+  const result = (outcome: PayDownResult['outcome']): PayDownResult => ({
+    rows,
+    totalInterestPaid: rows.reduce((sum, r) => sum + r.interest, 0),
+    monthsToPay: rows.length,
+    outcome,
+  });
+
+  // Phase 1
+  while (balance >= ai && rows.length < MAX_MONTHS) {
     const sb1 = balance - ai;
     const interest = Math.floor(((balance - ai + balance) / 2) * (ir / 12)) + 1;
     const ending = sb1 + ce + interest;
-    if (balance < ending) break;
+    if (balance < ending) return result('increasing');
     rows.push({
-      monthsToPayoff: row,
+      monthsToPayoff: rows.length + 1,
       monthlyStartingBalance: balance,
       availableIncome: ai,
       newBalance: sb1,
@@ -64,9 +80,25 @@ export function calcPayDown(sb: number, ai: number, ir: number, ce: number): Pay
       monthlyEndingBalance: ending,
     });
     balance = ending;
-    row += 1;
   }
 
-  const totalInterestPaid = rows.reduce((sum, r) => sum + r.interest, 0);
-  return { rows, totalInterestPaid, monthsToPay: rows.length };
+  // Phase 2
+  const differential = ai - ce;
+  if (differential <= 0) return result(balance > 0 ? 'increasing' : rows.length ? 'ok' : 'immediate');
+  while (balance >= differential && rows.length < MAX_MONTHS) {
+    const ending = balance - differential;
+    rows.push({
+      monthsToPayoff: rows.length + 1,
+      monthlyStartingBalance: balance,
+      availableIncome: ai,
+      newBalance: balance - ai,
+      chargeableExp: ce,
+      interest: 0,
+      monthlyEndingBalance: ending,
+    });
+    balance = ending;
+  }
+
+  if (rows.length >= MAX_MONTHS) return result('increasing');
+  return result(rows.length === 0 ? 'immediate' : 'ok');
 }
